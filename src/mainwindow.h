@@ -3,6 +3,7 @@
 #include <string>
 
 #include <QLabel>
+#include <QLineEdit>
 #include <QMainWindow>
 #include <QComboBox>
 #include <QPushButton>
@@ -43,6 +44,7 @@ private slots:
     void toggleBle(bool checked); // bluetooth
     void toggleForceFullscreen(bool checked);
     void onRendererChanged(int index);
+    void onApplyAirplayName();
 
 
 private:
@@ -55,6 +57,8 @@ private:
     void stopBluetoothBeacon();
     void forwardBluetoothOutput(bool finished = false);
     void applyRendererAndFullscreenArgs(QStringList &args);
+    void applyAirplayNameArgs(QStringList &args);
+    QString currentAirplayName() const;
 
     QProcess *m_beacon = nullptr;
     QByteArray m_beaconOutput;
@@ -75,6 +79,8 @@ private:
     QCheckBox *m_bleCheckbox = nullptr;
     QCheckBox *m_fullscreenCheckbox = nullptr;
     QComboBox *m_rendererCombo = nullptr;
+    QLineEdit *m_airplayNameEdit = nullptr;
+    QPushButton *m_applyNameBtn = nullptr;
     QSystemTrayIcon *m_tray = nullptr;
     QMenu *m_trayMenu = nullptr;
     QAction *m_statusAction = nullptr;

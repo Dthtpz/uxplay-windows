@@ -15,7 +15,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -157,7 +159,7 @@ QStringList MainWindow::getArgumentsFromFile() {
 void MainWindow::setupUI() {
     setWindowTitle("uxplay-windows");
     setWindowIcon(QApplication::windowIcon());
-    setFixedSize(320, 310);
+    setFixedSize(320, 365);
 
     auto *central = new QWidget(this);
     setCentralWidget(central);
@@ -166,6 +168,22 @@ void MainWindow::setupUI() {
     m_statusLabel = new QLabel("Initializing...", this);
     m_statusLabel->setAlignment(Qt::AlignCenter);
     layout->addWidget(m_statusLabel);
+
+    // AirPlay Server Name
+    auto *nameLabel = new QLabel("AirPlay Name:", this);
+    layout->addWidget(nameLabel);
+
+    auto *nameRow = new QHBoxLayout();
+    m_airplayNameEdit = new QLineEdit(this);
+    m_airplayNameEdit->setPlaceholderText("uxplay-windows");
+    m_airplayNameEdit->setText(currentAirplayName());
+    connect(m_airplayNameEdit, &QLineEdit::returnPressed, this, &MainWindow::onApplyAirplayName);
+    nameRow->addWidget(m_airplayNameEdit);
+
+    m_applyNameBtn = new QPushButton("Apply", this);
+    connect(m_applyNameBtn, &QPushButton::clicked, this, &MainWindow::onApplyAirplayName);
+    nameRow->addWidget(m_applyNameBtn);
+    layout->addLayout(nameRow);
 
     // Bluetooth Discovery Checkbox
     m_bleCheckbox = new QCheckBox("Enable Bluetooth Discovery", this);
@@ -324,6 +342,87 @@ void MainWindow::onRendererChanged(int /*index*/) {
                         QSystemTrayIcon::Information, 3000);
 }
 
+void MainWindow::onApplyAirplayName() {
+    if (!m_airplayNameEdit) return;
+
+    const QString name = m_airplayNameEdit->text().trimmed();
+    if (name.isEmpty()) {
+        QMessageBox::warning(this, "AirPlay Name", "Please enter a valid AirPlay name.");
+        m_airplayNameEdit->setFocus();
+        return;
+    }
+
+    QSettings settings;
+    const QString previous = settings.value("airplay_name").toString().trimmed();
+    if (previous == name) {
+        m_tray->showMessage("uxplay-windows",
+                            QStringLiteral("AirPlay name is already set to \"%1\".").arg(name),
+                            QSystemTrayIcon::Information, 2500);
+        return;
+    }
+
+    settings.setValue("airplay_name", name);
+    settings.sync();
+
+    m_tray->showMessage("uxplay-windows",
+                        QStringLiteral("AirPlay name set to \"%1\". Restarting...").arg(name),
+                        QSystemTrayIcon::Information, 2500);
+    restartApplication();
+}
+
+QString MainWindow::currentAirplayName() const {
+    QSettings settings;
+    const QString saved = settings.value("airplay_name").toString().trimmed();
+    if (!saved.isEmpty()) {
+        return saved;
+    }
+
+    QFile file(activeArgumentsPath());
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        const QString content = expandEnvironmentVariables(QTextStream(&file).readAll().trimmed());
+        file.close();
+        const QStringList args = QProcess::splitCommand(content);
+        for (int i = 0; i + 1 < args.size(); ++i) {
+            if (args[i] == "-n") {
+                const QString fromArgs = args[i + 1].trimmed();
+                if (!fromArgs.isEmpty()) {
+                    return fromArgs;
+                }
+            }
+        }
+    }
+
+    return QStringLiteral("uxplay-windows");
+}
+
+void MainWindow::applyAirplayNameArgs(QStringList &args) {
+    QString rawName = m_airplayNameEdit ? m_airplayNameEdit->text().trimmed() : currentAirplayName();
+    if (rawName.isEmpty()) {
+        return;
+    }
+
+    const QString expandedName = expandEnvironmentVariables(rawName).trimmed();
+    if (expandedName.isEmpty()) {
+        return;
+    }
+
+    for (int i = 0; i < args.size();) {
+        if (args[i] == "-n") {
+            args.removeAt(i);
+            if (i < args.size()) {
+                args.removeAt(i);
+            }
+            continue;
+        }
+        ++i;
+    }
+
+    args << "-n" << expandedName;
+    if (m_tray) {
+        m_tray->setToolTip(QStringLiteral("uxplay-windows (%1)").arg(expandedName));
+    }
+}
+
 void MainWindow::applyRendererAndFullscreenArgs(QStringList &args) {
     while (true) {
         int idx = args.indexOf("-fs");
@@ -381,6 +480,7 @@ void MainWindow::startServer() {
         }
     }
 
+    applyAirplayNameArgs(args);
     applyRendererAndFullscreenArgs(args);
 
     // Only add -ble and start beacon if checkbox is checked
