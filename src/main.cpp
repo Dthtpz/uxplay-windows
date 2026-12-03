@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 #include "sessionlog.h"
+#include "uxplay_api.h"
+#include <vector>
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -159,6 +161,32 @@ static int runRuntimeSelfTest(const QString &appPath) {
     return 2;
 }
 
+static int runWorkerMode(const QStringList &workerArgs) {
+    std::vector<QByteArray> argBytes;
+    std::vector<char *> argv;
+    argBytes.reserve(size_t(workerArgs.size()) + 1);
+    argv.reserve(size_t(workerArgs.size()) + 2);
+
+    argBytes.push_back(QByteArray("uxplay"));
+    argv.push_back(argBytes.back().data());
+
+    for (const QString &arg : workerArgs) {
+        if (arg.trimmed().isEmpty()) continue;
+        argBytes.push_back(arg.toUtf8());
+        argv.push_back(argBytes.back().data());
+    }
+
+    const int argc = static_cast<int>(argv.size());
+    argv.push_back(nullptr);
+
+    while (true) {
+        const int ret = start_uxplay(argc, argv.data());
+        if (ret != 0) {
+            return ret;
+        }
+    }
+}
+
 int main(int argc, char *argv[]) {
 #ifdef _WIN32
     // if the process was started from a console (CMD/PowerShell), attach to it so we can see qDebug() output.
@@ -171,14 +199,22 @@ int main(int argc, char *argv[]) {
     }
 #endif
 
+    bool isWorkerMode = false;
+    for (int i = 1; i < argc; ++i) {
+        if (QString::fromLocal8Bit(argv[i]) == "--worker") {
+            isWorkerMode = true;
+            break;
+        }
+    }
+
     // Keep logging alive through QApplication destruction as well.
     SessionLog sessionLog;
-    const bool loggingReady = sessionLog.start();
+    const bool loggingReady = isWorkerMode ? false : sessionLog.start();
     QApplication app(argc, argv);
     app.setOrganizationName("leapbtw");
     app.setApplicationName("uxplay-windows");
     app.setProperty("sessionLogPath", loggingReady ? sessionLog.path() : QString());
-    if (!loggingReady) {
+    if (!isWorkerMode && !loggingReady) {
         QMessageBox::warning(nullptr, "Logging unavailable", sessionLog.errorString());
     }
     qputenv("GST_DEBUG_NO_COLOR", "1");
@@ -212,6 +248,16 @@ int main(int argc, char *argv[]) {
 
     if (app.arguments().contains("--self-test")) {
         return runRuntimeSelfTest(appPath);
+    }
+
+    if (isWorkerMode) {
+        QStringList allArgs = app.arguments();
+        int workerIdx = allArgs.indexOf("--worker");
+        QStringList workerArgs;
+        if (workerIdx >= 0) {
+            workerArgs = allArgs.mid(workerIdx + 1);
+        }
+        return runWorkerMode(workerArgs);
     }
 
 #ifdef _WIN32
